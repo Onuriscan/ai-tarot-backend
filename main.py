@@ -1,42 +1,58 @@
-from flask import Flask, request, jsonify
-import requests
+from fastapi import FastAPI
+from pydantic import BaseModel
+from fastapi.middleware.cors import CORSMiddleware
+from openai import OpenAI
 import os
 
-app = Flask(__name__)
+# OpenAI client
+client = OpenAI(api_key=os.getenv("OPENAI_API_KEY"))
 
-# OpenAI API anahtarını Render ortam değişkenlerinden alıyoruz
-OPENAI_API_KEY = os.environ.get("OPENAI_API_KEY")
+app = FastAPI()
 
-@app.route("/tarot", methods=["POST"])
-def tarot():
-    data = request.get_json()
-    card = data.get("card")
-    question = data.get("question", "")
+# CORS izinleri
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
+# ---- Request Model ----
+class TarotRequest(BaseModel):
+    card: str
+    question: str
+
+# ---- Test root ----
+@app.get("/")
+def home():
+    return {"status": "OK", "message": "AI Tarot Backend is Running"}
+
+# ---- AI Tarot Endpoint ----
+@app.post("/tarot")
+def tarot_reading(req: TarotRequest):
     prompt = f"""
-    Sen deneyimli bir tarot yorumcususun.
-    Kullanıcı kart çekti: {card}.
-    Soru: {question}
+    Sen profesyonel bir tarot yorumcususun.
+    Kullanıcı kart olarak: {req.card}
+    Sorduğu soru: {req.question}
 
-    Bana 4 başlık halinde tarot yorumu ver:
-    1. Kartın Anlamı
-    2. Günün Enerjisi
-    3. Aşk Yorumu
-    4. Tavsiye
+    1) Kartın genel anlamı
+    2) Soruya yönelik yorum
+    3) Aşk
+    4) Kariyer
+    5) Günlük tavsiye
+
+    Her bölümü kısa ama net yaz.
     """
 
-    # OpenAI API'ye istek gönderiyoruz
-    response = requests.post(
-        "https://api.openai.com/v1/chat/completions",
-        headers={
-            "Authorization": f"Bearer {OPENAI_API_KEY}",
-            "Content-Type": "application/json"
-        },
-        json={
-            "model": "gpt-4o-mini",
-            "messages": [{"role": "user", "content": prompt}]
-        }
+    response = client.chat.completions.create(
+        model="gpt-4o-mini",
+        messages=[
+            {"role": "system", "content": "Sen profesyonel bir tarot yorumcususun."},
+            {"role": "user", "content": prompt}
+        ]
     )
 
-    ai_text = response.json()["choices"][0]["message"]["content"]
-    return jsonify({"result": ai_text})
+    result = response.choices[0].message.content
+    return {"result": result}
+
